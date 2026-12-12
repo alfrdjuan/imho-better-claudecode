@@ -37,7 +37,7 @@ def main():
     d = json.load(sys.stdin); ev = d.get("hook_event_name")
     if ev == "PostToolUse" and GH.search((d.get("tool_input") or {}).get("command", "")):
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": MSG}}))
-    elif ev == "Stop":
+    elif ev == "Stop" and not tj.off():
         sf = os.path.expanduser("~/.claude/state/todo-judge/" + re.sub(r"\W", "", d.get("session_id", "x")) + ".sync.json")
         try: prev = json.load(open(sf))
         except Exception: prev = {}

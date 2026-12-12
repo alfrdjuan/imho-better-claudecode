@@ -47,19 +47,36 @@ A todo that is already completed the first time it appears in a `TodoWrite` list
 - macOS or Linux, with `python3` on `PATH`.
 - A session that has `TodoWrite` or `TaskCreate` (see the setting above; checked on Claude Code 2.1.346, where a headless session had neither without it). If you can't get them, set `TODO_GATE_OFF=1` before starting Claude Code. Prefixing a command with it does nothing.
 
-### The judge (not included)
+### The judge
 
-`todo-gate` works on its own. `todo-judge` and `todo-sync` need a judge client that **this plugin does not ship**:
+`todo-judge` and the stop check ask a model for a verdict. With no setup they run `claude -p --model haiku --effort low` on your Claude Code login, which counts toward your usage and takes a few seconds per check.
 
-- `~/.config/claude-hindsight-jit/hook.py`, providing `judge(config, state, questions)`
-- `~/.config/claude-hindsight-jit/config.json`, with the judge settings that `hook.py` reads
-- whatever API key that `hook.py` requires
+Change it in the `env` block of `~/.claude/settings.json`:
 
-`judge` receives the merged `config.json` (the plugin adds 10 seconds to `judge_timeout_seconds`, default 5), a `state` dict with the strings `task` and `recent_activity`, and `questions`, shaped `{"verdict": {"type": "choice", "instructions": str, "criteria": {name: description}}}`. It must return `{"verdict": {"choice": name}}`.
+| Variable | Default | Effect |
+|---|---|---|
+| `TODO_JUDGE` | on | `off` disables both checks. |
+| `TODO_JUDGE_MODEL` | `haiku` | Model alias or ID. Required with `TODO_JUDGE_URL`. |
+| `TODO_JUDGE_EFFORT` | `low` | Effort for the `claude -p` judge. Ignored with `TODO_JUDGE_URL`. |
+| `TODO_JUDGE_URL` | unset | OpenAI-compatible base URL (or full `/chat/completions` URL) to use instead of `claude -p`. Must be `https`, except for localhost. |
+| `TODO_JUDGE_API_KEY` | unset | Sent as a bearer token to `TODO_JUDGE_URL`. |
+| `TODO_JUDGE_TIMEOUT` | `45` | Seconds, at most 55. |
 
-Without them both hooks still run but verify nothing: they report `judge ERROR` and let the action through.
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
+    "TODO_JUDGE_URL": "https://api.example.com/v1",
+    "TODO_JUDGE_MODEL": "your-model"
+  }
+}
+```
 
-With a judge configured, up to about 12 KB of recent transcript is sent to the judge endpoint. Secret redaction is pattern-based and can miss things. The stop check also sends the open todos and the end of Claude's last reply.
+`settings.json` is plain text. To keep the key out of it, export `TODO_JUDGE_API_KEY` in your shell instead.
+
+If the judge fails, the hooks report `judge ERROR` and let the action through.
+
+Up to about 12 KB of recent transcript is sent to the judge. Secret redaction is pattern-based and can miss things. The stop check also sends the open todos and the end of Claude's last reply.
 
 ## Turning it off
 

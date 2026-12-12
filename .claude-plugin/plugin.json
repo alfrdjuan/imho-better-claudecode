@@ -1,6 +1,6 @@
 {
   "name": "imho-better-claudecode",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Todo discipline for Claude Code: no work without an open todo, and completions are checked against evidence",
   "author": { "name": "alfrdjuan" },
   "repository": "https://github.com/alfrdjuan/imho-better-claudecode",
