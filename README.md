@@ -11,6 +11,14 @@ Inside Claude Code:
 /plugin install imho-better-claudecode@imho-better-claudecode
 ```
 
+**Required on recent Claude Code:** turn on the todo tools, or `todo-gate` will block shell commands, edits and subagents with no way for Claude to unblock itself. Add this to `~/.claude/settings.json`:
+
+```json
+{
+  "env": { "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1" }
+}
+```
+
 Then restart Claude Code. To update later:
 
 ```
@@ -37,7 +45,7 @@ A todo that is already completed the first time it appears in a `TodoWrite` list
 ## Requirements
 
 - macOS or Linux, with `python3` on `PATH`.
-- A session that has `TodoWrite` or `TaskCreate`. Without either, set `TODO_GATE_OFF=1`.
+- A session that has `TodoWrite` or `TaskCreate` (see the setting above; checked on Claude Code 2.1.346, where a headless session had neither without it). If you can't get them, set `TODO_GATE_OFF=1` before starting Claude Code. Prefixing a command with it does nothing.
 
 ### The judge (not included)
 
