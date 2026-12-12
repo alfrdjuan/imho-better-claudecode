@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "imho-better-claudecode",
+  "description": "alfrdjuan's Claude Code hooks",
+  "owner": { "name": "alfrdjuan" },
+  "plugins": [
+    {
+      "name": "imho-better-claudecode",
+      "description": "Todo discipline hooks: todo-gate, todo-judge, todo-sync",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}
