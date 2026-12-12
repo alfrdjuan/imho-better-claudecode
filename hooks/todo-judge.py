@@ -83,6 +83,7 @@ def main():
         gated = [f"#{tid} " + tasks(d.get("transcript_path", "")).get(tid, [""])[0]] if ti.get("status") in ("completed", "deleted") else []
         cur = None
     if not gated: 
+        os.makedirs(os.path.dirname(sf), exist_ok=True)
         if cur is not None: json.dump({**cur, "__gaps__": gaps}, open(sf, "w"))
         return 0
     try:
@@ -97,10 +98,12 @@ def main():
         verdict, note = "allowed", f"todo-judge: verdict=gap #{MAX_GAPS} for {gated}, allowing; state what is unverified to the user."
     if verdict == "gap":
         gaps[k] = gaps.get(k, 0) + 1
+        os.makedirs(os.path.dirname(sf), exist_ok=True)
         json.dump({**prev, "__gaps__": gaps}, open(sf, "w"))
         print(f"Judge found a completion gap for: {gated}. Run concrete verification (tests/build/commands), show the output, then retry. drop/remove is not a substitute.", file=sys.stderr)
         return 2
     gaps.pop(k, None)
+    os.makedirs(os.path.dirname(sf), exist_ok=True)
     json.dump({**(cur if cur is not None else prev), "__gaps__": gaps}, open(sf, "w"))
     say(note)
     return 0

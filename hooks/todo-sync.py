@@ -57,6 +57,7 @@ def main():
         if n >= MAX_REPEAT:
             os.remove(sf) if prev else None
             print(json.dumps({"systemMessage": f"todo-sync: verdict={v} {n}x in a row, allowing stop. Open todos: {todos}"})); return
+        os.makedirs(os.path.dirname(sf), exist_ok=True)
         json.dump({"verdict": v, "n": n}, open(sf, "w"))
         print(json.dumps({"decision": "block", "reason": f"({n}/{MAX_REPEAT}) " + reason}))
 
