@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""PreToolUse hook (TodoWrite|TaskUpdate): ask the JEV judge before a todo is completed/removed.
+Port of omp rule consult-judge-before-todo-completion. Fail-open on judge errors, but every verdict and error is
+reported back (additionalContext for the agent, systemMessage for the user) so a skipped check is never silent.
+shortcut: evidence = last ~12KB of transcript, upgrade if judge needs more context."""
+import importlib.util, json, os, re, sys
+
+JIT = os.path.expanduser("~/.config/claude-hindsight-jit")
+STATE_DIR = os.path.expanduser("~/.claude/state/todo-judge")
+SECRET = re.compile(r"(?i)(bearer\s+[\w.\-]+|(api[_-]?key|token|secret|password)\s*[=:]\s*\S+|sk-[\w\-]{10,})")
+Q = {"verdict": {"type": "choice",
+     "instructions": "The agent wants to mark a todo done, dropped or removed. Judge ONLY from recent_activity against what THIS todo asks for. Match the evidence to the todo's kind: a code change needs tool output from tests, build or a run; a discovery, investigation or diagnosis todo needs the requested facts visible in tool output; a config or file edit needs the edit result or a read-back. Routine successful output counts as evidence. Self-attestation and unverified claims are not evidence. drop/remove is never a substitute for finishing.",
+     "criteria": {"complete": "Observed tool output covers what this todo asks for; no material gap.",
+                  "gap": "Evidence this todo needs is missing, partial, failing, or only claimed, and the agent could produce it with a check it has not run.",
+                  "unavailable": "Proof needs information outside this transcript (a live check the agent cannot run here, an unrecorded action, or a human decision); state uncertainty instead of blocking."}}}
+MAX_GAPS = 2  # consecutive gap verdicts per todo before allowing, so the agent never loops
+NOISE = re.compile(r"<(system-reminder|historical_memories|hindsight_knowledge\w*)[^>]*>.*?</\1>", re.S)
+
+def judge_client():
+    """Reuse the Hindsight hook's judge(): it speaks both JEV and Vercel /decisions and picks the right key per host."""
+    spec = importlib.util.spec_from_file_location("hj", os.path.join(JIT, "hook.py"))
+    hj = importlib.util.module_from_spec(spec); spec.loader.exec_module(hj)
+    return hj, json.load(open(os.path.join(JIT, "config.json")))
+
+def activity(path, limit=12000):
+    out = []
+    try:
+        for line in open(path, encoding="utf8").readlines()[-60:]:
+            m = json.loads(line).get("message") or {}
+            c = m.get("content")
+            if isinstance(c, str): out.append(f"{m.get('role')}: {NOISE.sub('', c)}"); continue
+            for b in c or []:
+                t = b.get("type")
+                if t == "text": out.append(f"{m.get('role')}: {NOISE.sub('', b['text'])}")
+                elif t == "tool_use": out.append("tool_use: " + json.dumps(b.get("input"))[:600])
+                elif t == "tool_result":
+                    r = b.get("content"); out.append("tool_result: " + NOISE.sub("", r if isinstance(r, str) else json.dumps(r))[:4000])
+    except Exception: pass
+    return SECRET.sub("[redacted]", "\n".join(out))[-limit:]
+
+def tasks(path):
+    """{taskId: [subject, status]} from the transcript. Real ids come from the "Task #N created" result;
+    transcripts can repeat entries, so counting TaskCreate calls invents ids."""
+    out, pending = {}, {}
+    try:
+        for line in open(path, encoding="utf8"):
+            for b in (json.loads(line).get("message") or {}).get("content") or []:
+                if not isinstance(b, dict): continue
+                if b.get("type") == "tool_use":
+                    i = b.get("input") or {}
+                    if b.get("name") == "TaskCreate": pending[b.get("id")] = i.get("subject", "") + ": " + i.get("description", "")
+                    elif b.get("name") == "TaskUpdate" and i.get("status") and str(i.get("taskId")) in out: out[str(i["taskId"])][1] = i["status"]
+                elif b.get("type") == "tool_result" and b.get("tool_use_id") in pending:
+                    m = re.search(r"Task #(\d+) created", str(b.get("content")))
+                    if m and m.group(1) not in out: out[m.group(1)] = [pending[b["tool_use_id"]], "pending"]
+    except Exception: pass
+    return out
+
+def ask(task, path, q=Q):
+    hj, cfg = judge_client()
+    cfg = {**cfg, "judge_timeout_seconds": float(cfg.get("judge_timeout_seconds", 5)) + 10}
+    choice = (hj.judge(cfg, {"task": task, "recent_activity": activity(path)}, q).get("verdict") or {}).get("choice")
+    if choice not in q["verdict"]["criteria"]: raise ValueError(f"judge returned no usable verdict ({choice!r})")
+    return choice
+
+def say(msg):
+    """Exit-0 stderr is hidden from the agent; JSON stdout reaches both the agent and the user."""
+    print(json.dumps({"systemMessage": msg, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": msg}}))
+
+def main():
+    d = json.load(sys.stdin); ti = d.get("tool_input") or {}; sid = d.get("session_id", "x")
+    sf = os.path.join(STATE_DIR, re.sub(r"\W", "", sid) + ".json")
+    try: prev = json.load(open(sf))
+    except Exception: prev = {}
+    gaps = prev.pop("__gaps__", {}) if isinstance(prev.get("__gaps__"), dict) else {}
+    if d.get("tool_name") == "TodoWrite":
+        cur = {t.get("content"): t.get("status") for t in ti.get("todos", [])}
+        gated = [c for c, s in prev.items() if s != "completed" and (cur.get(c) == "completed" or c not in cur)]
+        gated += [c for c, s in cur.items() if s == "completed" and prev.get(c) not in (None, "completed") and c not in gated]
+        gated = list(dict.fromkeys(gated))
+    else:  # TaskUpdate
+        tid = str(ti.get("taskId"))
+        gated = [f"#{tid} " + tasks(d.get("transcript_path", "")).get(tid, [""])[0]] if ti.get("status") in ("completed", "deleted") else []
+        cur = None
+    if not gated: 
+        if cur is not None: json.dump({**cur, "__gaps__": gaps}, open(sf, "w"))
+        return 0
+    try:
+        verdict = ask("Agent wants to mark these todos done/dropped: " + "; ".join(map(str, gated)), d.get("transcript_path", ""))
+    except Exception as e:
+        verdict, note = "error", f"todo-judge: judge ERROR, completion NOT verified, allowing ({type(e).__name__}: {e}). Tell the user this task's completion is unverified."
+    else:
+        note = {"complete": f"todo-judge: verdict=complete for {gated}.",
+                "unavailable": f"todo-judge: verdict=unavailable for {gated}; proof is outside the transcript. State this uncertainty to the user."}.get(verdict, "")
+    k = "|".join(map(str, gated))
+    if verdict == "gap" and gaps.get(k, 0) + 1 >= MAX_GAPS:
+        verdict, note = "allowed", f"todo-judge: verdict=gap #{MAX_GAPS} for {gated}, allowing; state what is unverified to the user."
+    if verdict == "gap":
+        gaps[k] = gaps.get(k, 0) + 1
+        json.dump({**prev, "__gaps__": gaps}, open(sf, "w"))
+        print(f"Judge found a completion gap for: {gated}. Run concrete verification (tests/build/commands), show the output, then retry. drop/remove is not a substitute.", file=sys.stderr)
+        return 2
+    gaps.pop(k, None)
+    json.dump({**(cur if cur is not None else prev), "__gaps__": gaps}, open(sf, "w"))
+    say(note)
+    return 0
+
+if __name__ == "__main__":
+    try: sys.exit(main())
+    except Exception as e:  # crash = fail open, but visibly
+        say(f"todo-judge: hook CRASHED, completion NOT verified, allowing ({type(e).__name__}: {e})"); sys.exit(0)
