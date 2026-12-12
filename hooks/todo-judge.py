@@ -38,10 +38,21 @@ def activity(path, limit=12000):
     except Exception: pass
     return SECRET.sub("[redacted]", "\n".join(out))[-limit:]
 
+def failed(path):
+    """tool_use ids whose result is an error (e.g. a completion the judge blocked): those calls never applied."""
+    out = set()
+    try:
+        for line in open(path, encoding="utf8"):
+            try: c = (json.loads(line).get("message") or {}).get("content")
+            except ValueError: continue
+            out |= {b.get("tool_use_id") for b in c if isinstance(b, dict) and b.get("is_error")} if isinstance(c, list) else set()
+    except OSError: pass
+    return out
+
 def tasks(path):
     """{taskId: [subject, status]} from the transcript. Real ids come from the "Task #N created" result;
     transcripts can repeat entries, so counting TaskCreate calls invents ids."""
-    out, pending = {}, {}
+    out, pending, bad = {}, {}, failed(path)
     try:
         for line in open(path, encoding="utf8"):
             for b in (json.loads(line).get("message") or {}).get("content") or []:
@@ -49,7 +60,7 @@ def tasks(path):
                 if b.get("type") == "tool_use":
                     i = b.get("input") or {}
                     if b.get("name") == "TaskCreate": pending[b.get("id")] = i.get("subject", "") + ": " + i.get("description", "")
-                    elif b.get("name") == "TaskUpdate" and i.get("status") and str(i.get("taskId")) in out: out[str(i["taskId"])][1] = i["status"]
+                    elif b.get("name") == "TaskUpdate" and b.get("id") not in bad and i.get("status") and str(i.get("taskId")) in out: out[str(i["taskId"])][1] = i["status"]
                 elif b.get("type") == "tool_result" and b.get("tool_use_id") in pending:
                     m = re.search(r"Task #(\d+) created", str(b.get("content")))
                     if m and m.group(1) not in out: out[m.group(1)] = [pending[b["tool_use_id"]], "pending"]
@@ -59,7 +70,7 @@ def tasks(path):
 def ask(task, path, q=Q):
     hj, cfg = judge_client()
     cfg = {**cfg, "judge_timeout_seconds": float(cfg.get("judge_timeout_seconds", 5)) + 10}
-    choice = (hj.judge(cfg, {"task": task, "recent_activity": activity(path)}, q).get("verdict") or {}).get("choice")
+    choice = (hj.judge(cfg, {"task": SECRET.sub("[redacted]", task), "recent_activity": activity(path)}, q).get("verdict") or {}).get("choice")
     if choice not in q["verdict"]["criteria"]: raise ValueError(f"judge returned no usable verdict ({choice!r})")
     return choice
 

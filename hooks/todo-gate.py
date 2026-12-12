@@ -20,12 +20,12 @@ def has_open(path):
     tj = importlib.util.module_from_spec(spec); spec.loader.exec_module(tj)
     if any(v[1] not in ("completed", "deleted") for v in tj.tasks(path).values()):
         return True
-    last = None  # latest TodoWrite list
+    last, bad = None, tj.failed(path)  # latest TodoWrite list that applied
     for line in open(path, encoding="utf8"):
         try: c = (json.loads(line).get("message") or {}).get("content")
         except ValueError: continue
         for b in c if isinstance(c, list) else []:
-            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "TodoWrite":
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "TodoWrite" and b.get("id") not in bad:
                 last = (b.get("input") or {}).get("todos", [])
     return any(t.get("status") != "completed" for t in last or [])
 

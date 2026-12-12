@@ -28,9 +28,11 @@ To remove: `/plugin uninstall imho-better-claudecode@imho-better-claudecode`.
 | `todo-judge` | `PreToolUse` on `TodoWrite`, `TaskUpdate` | When a todo is marked done or removed, asks an LLM judge whether the transcript shows evidence for it. |
 | `todo-sync` | `PostToolUse` on `Bash`, and `Stop` | After `gh pr merge` or `close`, reminds Claude to update todos. At stop, asks the judge whether open todos are done or unexplained. |
 
-`todo-gate` always lets these through: `Read`, `Grep`, `Glob`, `Skill`, `WebFetch`, `WebSearch`, `ToolSearch`, `AskUserQuestion`, the plan-mode and task tools, every `mcp__*` tool, and all subagent calls.
+`todo-gate` always lets these through: `Read`, `Grep`, `Glob`, `Skill`, `WebFetch`, `WebSearch`, `ToolSearch`, `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`, `TodoWrite`, `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, every `mcp__*` tool, and calls made inside a subagent. Everything else needs an open todo, including `Agent` and `TaskStop`.
 
-So Claude cannot loop forever, `todo-judge` allows a completion on the second consecutive `gap` verdict, and `todo-sync` allows the stop on the third identical blocking verdict.
+To limit loops, `todo-judge` allows a completion on the second consecutive `gap` verdict, and `todo-sync` allows the stop on the third identical blocking verdict in a row. A judge that keeps switching between `stale` and `unexplained` restarts that count.
+
+A todo that is already completed the first time it appears in a `TodoWrite` list is not judged.
 
 ## Requirements
 
@@ -44,6 +46,8 @@ So Claude cannot loop forever, `todo-judge` allows a completion on the second co
 - `~/.config/claude-hindsight-jit/hook.py`, providing `judge(config, state, questions)`
 - `~/.config/claude-hindsight-jit/config.json`, with the judge settings that `hook.py` reads
 - whatever API key that `hook.py` requires
+
+`judge` receives the merged `config.json` (the plugin adds 10 seconds to `judge_timeout_seconds`, default 5), a `state` dict with the strings `task` and `recent_activity`, and `questions`, shaped `{"verdict": {"type": "choice", "instructions": str, "criteria": {name: description}}}`. It must return `{"verdict": {"choice": name}}`.
 
 Without them both hooks still run but verify nothing: they report `judge ERROR` and let the action through.
 

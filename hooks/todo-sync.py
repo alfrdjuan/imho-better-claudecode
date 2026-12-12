@@ -20,12 +20,12 @@ tj = importlib.util.module_from_spec(spec); spec.loader.exec_module(tj)
 
 
 def open_todos(path):
-    todowrite, last_text = [], ""
+    todowrite, last_text, bad = [], "", tj.failed(path)
     for line in open(path, encoding="utf8"):
         try: m = json.loads(line).get("message") or {}
         except ValueError: continue
         for b in m.get("content") if isinstance(m.get("content"), list) else []:
-            if b.get("type") == "tool_use" and b.get("name") == "TodoWrite":
+            if b.get("type") == "tool_use" and b.get("name") == "TodoWrite" and b.get("id") not in bad:
                 todowrite = [t.get("content") for t in (b.get("input") or {}).get("todos", []) if t.get("status") != "completed"]
             elif b.get("type") == "text" and m.get("role") == "assistant":
                 last_text = b.get("text", "")
