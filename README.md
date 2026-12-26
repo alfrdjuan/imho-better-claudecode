@@ -57,10 +57,11 @@ Change it in the `env` block of `~/.claude/settings.json`:
 |---|---|---|
 | `TODO_JUDGE` | on | `off` disables both checks. |
 | `TODO_JUDGE_MODEL` | `haiku` | Model alias or ID. Required with `TODO_JUDGE_URL`. |
-| `TODO_JUDGE_EFFORT` | `low` | Effort for the `claude -p` judge. Ignored with `TODO_JUDGE_URL`. |
-| `TODO_JUDGE_URL` | unset | OpenAI-compatible base URL (or full `/chat/completions` URL) to use instead of `claude -p`. Must be `https`, except for localhost. |
+| `TODO_JUDGE_EFFORT` | `low` | Effort for the `claude -p` judge, including the fallback. |
+| `TODO_JUDGE_URL` | unset | OpenAI-compatible base URL (or full `/chat/completions` URL) to use instead of `claude -p`. A URL ending in `/systemone` is called as a decisions endpoint instead (see below). Must be `https`, except for localhost. |
 | `TODO_JUDGE_API_KEY` | unset | Sent as a bearer token to `TODO_JUDGE_URL`. |
-| `TODO_JUDGE_TIMEOUT` | `45` | Seconds, at most 55. |
+| `TODO_JUDGE_FALLBACK` | unset | Claude model (such as `haiku`) to ask through `claude -p` when `TODO_JUDGE_URL` fails or gives no usable verdict. Counts toward your Claude usage. |
+| `TODO_JUDGE_TIMEOUT` | `45` | Seconds, at most 55. With a fallback, each of the two attempts gets half. |
 
 ```json
 {
@@ -74,7 +75,9 @@ Change it in the `env` block of `~/.claude/settings.json`:
 
 `settings.json` is plain text. To keep the key out of it, export `TODO_JUDGE_API_KEY` in your shell instead.
 
-If the judge fails, the hooks report `judge ERROR` and let the action through.
+Decision models only pick from a fixed set of answers and reject chat requests. For one of those, set `TODO_JUDGE_URL` to its `/systemone` endpoint, for example `http://localhost:20128/v1/systemone` on 9router. The request is `{model, state, questions}` and the verdict is read from `answers.verdict.choice`.
+
+When the fallback answers, the hook message says so and gives the endpoint's error. If the judge fails, and the fallback too if set, the hooks report `judge ERROR` and let the action through.
 
 Up to about 12 KB of recent transcript is sent to the judge. Secret redaction is pattern-based and can miss things. The stop check also sends the open todos and the end of Claude's last reply.
 
